@@ -1,0 +1,142 @@
+# ShipLogs
+
+**Turn tutorial watchers into shipped builders in 30 days.**
+
+ShipLogs is an open-source 30-day builder accountability and cohort tracker built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, and **Supabase** (Auth + Postgres + RLS).
+
+It gives student leaders and dev communities a simple public system for running "Ship with Supabase" sprints: builders declare one project, log daily ships, and community leads can see who's shipping and who's blocked.
+
+## Features
+
+- **Live public ship feed** (`/`) — latest builder logs with filters: All Ships, Today, Needs Unblocking
+- **GitHub OAuth** (`/auth`) — one-click sign-in via Supabase Auth, profile auto-created from GitHub metadata
+- **Project declaration** (`/dashboard/setup`) — one concrete 30-day project per builder with cohort tag + Supabase stack pills
+- **Daily ship composer** (`/dashboard`) — 60-second log (what shipped, next target, blocker) + 30-day heatmap + copy X/LinkedIn update
+- **Cohort leaderboard** (`/cohort/[slug]`) — active builders, completion bars, streaks, recent logs
+- **Cohort playbook** (`/playbook`) — fork-and-run guide for community organizers
+
+## Tech stack
+
+- [Next.js 15](https://nextjs.org/) (App Router)
+- [TypeScript](https://www.typescriptlang.org/)
+- [Tailwind CSS](https://tailwindcss.com/)
+- [Lucide Icons](https://lucide.dev/)
+- [Supabase](https://supabase.com/) — Auth (GitHub OAuth), Postgres, Row Level Security
+
+## Quick start (under 5 minutes)
+
+### 1. Clone and install
+
+```bash
+git clone <your-repo-url> shiplogs
+cd shiplogs
+npm install
+```
+
+### 2. Create a Supabase project
+
+1. Go to [supabase.com/dashboard](https://supabase.com/dashboard) and create a new project (free tier is fine).
+2. Open **SQL Editor** and run the contents of [`schema.sql`](./schema.sql).
+   - This creates `profiles`, `projects`, `ship_logs`, RLS policies, indexes, and a trigger that auto-creates profiles on GitHub sign-in.
+
+### 3. Enable GitHub OAuth
+
+1. In Supabase: **Authentication → Providers → GitHub** → Enable.
+2. Create a GitHub OAuth App:
+   - GitHub → Settings → Developer settings → OAuth Apps → **New OAuth App**
+   - **Homepage URL:** `http://localhost:3000` (or your production URL)
+   - **Authorization callback URL:** `https://<YOUR_PROJECT_REF>.supabase.co/auth/v1/callback`
+3. Copy the GitHub **Client ID** and **Client Secret** into the Supabase GitHub provider settings.
+4. In Supabase: **Authentication → URL Configuration**
+   - **Site URL:** `http://localhost:3000` (for local dev)
+   - **Redirect URLs:** add `http://localhost:3000/auth/callback` and your production callback URL (e.g. `https://your-app.vercel.app/auth/callback`)
+
+### 4. Configure environment variables
+
+```bash
+cp .env.example .env.local
+```
+
+Fill in `.env.local`:
+
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your-key
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+NEXT_PUBLIC_GITHUB_REPO_URL=https://github.com/YOUR_USERNAME/shiplogs
+```
+
+Find the URL and **publishable** key in Supabase: **Project Settings → API**. The older `anon` key also works as a fallback via `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+
+### 5. Run the app
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+## Deploy to Vercel
+
+1. Push the repo to GitHub.
+2. Import it in [Vercel](https://vercel.com/new).
+3. Add the environment variables:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY`)
+   - `NEXT_PUBLIC_SITE_URL` (your production URL, e.g. `https://shiplogs.vercel.app`)
+   - `NEXT_PUBLIC_GITHUB_REPO_URL` (your repo, e.g. `https://github.com/you/shiplogs`)
+4. Deploy.
+5. Update Supabase Auth URL configuration with your production URL + `/auth/callback`.
+
+## Database schema
+
+The full schema is in [`schema.sql`](./schema.sql). Core tables:
+
+- **`profiles`** — synced from GitHub Auth (username, name, avatar)
+- **`projects`** — one 30-day build per builder (title, tagline, cohort, stack, links)
+- **`ship_logs`** — daily logs (day 1-30, shipped summary, next target, blocker, proof link)
+
+RLS is enabled on all tables:
+- Public read access for community transparency
+- Authenticated users can only insert/update their own rows
+
+## Project structure
+
+```text
+src/
+  app/
+    page.tsx                 # Landing + live public feed
+    auth/
+      page.tsx               # GitHub sign-in
+      callback/route.ts      # OAuth callback
+    dashboard/
+      page.tsx               # 30-day heatmap + daily ship composer
+      setup/page.tsx         # Project declaration / onboarding
+    cohort/[slug]/page.tsx   # Cohort leaderboard + recent logs
+    playbook/page.tsx        # Fork-and-run guide for community leads
+  components/                # UI components
+  lib/
+    supabase/                # Supabase client (browser/server/middleware)
+    types.ts                 # Shared types
+    utils.ts                 # Helpers
+schema.sql                   # Database schema + RLS + trigger
+```
+
+## Running a cohort (the playbook)
+
+1. **Fork & deploy** — fork this repo, deploy on Vercel.
+2. **Set up Supabase** — run `schema.sql`, enable GitHub OAuth.
+3. **Configure env vars** — add Supabase URL + publishable key to Vercel.
+4. **Run the sprint** — share your URL, pick a cohort slug, ask builders to declare a project and ship daily.
+
+See the in-app guide at `/playbook` for the full checklist.
+
+## Customization
+
+- **Branding:** update colors in `tailwind.config.ts` and copy in `src/app/page.tsx`.
+- **Cohort tag:** builders enter a cohort slug during setup; share a link like `/cohort/your-cohort-name`.
+- **GitHub link:** update the "Clone & Launch Your Cohort" / fork links to point to your repo.
+
+## License
+
+MIT — fork it, run it, and help builders ship.
