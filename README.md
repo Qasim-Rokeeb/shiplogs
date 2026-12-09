@@ -97,6 +97,19 @@ Open [http://localhost:3000](http://localhost:3000).
 
 > **Free-tier note:** Supabase free projects pause after 7 days of inactivity. Before sharing a pitch/demo link, sign in or post a ship log to wake the project up (the first request can take a few seconds).
 
+## Keep the free-tier project awake
+
+This repo ships with [`.github/workflows/keepalive.yml`](./.github/workflows/keepalive.yml), which pings a public Supabase REST endpoint once a day so the project never hits the 7-day pause.
+
+1. Go to **GitHub → your repo → Settings → Secrets and variables → Actions**.
+2. Add two **repository secrets**:
+   - `SUPABASE_URL` — `https://<your-ref>.supabase.co`
+   - `SUPABASE_PUBLISHABLE_KEY` — your `sb_publishable_...` key (safe to use in Actions; it's the same key the browser gets)
+3. The workflow runs daily at **06:00 UTC**. To test it now, open **Actions → Supabase keepalive → Run workflow**.
+4. A green run with `Supabase responded OK` means the project is awake.
+
+Scheduled workflows only run on the **default branch**, so make sure the file is pushed to `master`.
+
 ## Database schema
 
 The full schema is in [`schema.sql`](./schema.sql). Core tables:
