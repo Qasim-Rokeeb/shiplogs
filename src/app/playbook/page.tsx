@@ -47,13 +47,13 @@ cp .env.example .env.local`,
     icon: <Globe size={18} />,
     body: "Add your Supabase keys to Vercel, redeploy, and your cohort tracker is live.",
     details: [
-      "Copy your Project URL and anon key from Supabase Settings > API.",
-      "Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to Vercel.",
+      "Copy your Project URL and publishable key (sb_publishable_...) from Project Settings > API Keys.",
+      "Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to Vercel.",
       "Set NEXT_PUBLIC_SITE_URL to your production URL (e.g. https://your-cohort.vercel.app).",
       "Redeploy. Sign in with GitHub to confirm the flow works.",
     ],
     code: `NEXT_PUBLIC_SUPABASE_URL=https://YOUR_REF.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your-key
 NEXT_PUBLIC_SITE_URL=https://your-cohort.vercel.app`,
   },
   {
@@ -188,7 +188,7 @@ export default function PlaybookPage() {
                 "GitHub OAuth provider enabled in Supabase",
                 "Redirect URLs include your production domain",
                 "NEXT_PUBLIC_SUPABASE_URL set in Vercel",
-                "NEXT_PUBLIC_SUPABASE_ANON_KEY set in Vercel",
+                "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY set in Vercel",
                 "You signed in and declared a test project",
                 "You posted a test ship log",
                 "Cohort tag decided and shared with builders",

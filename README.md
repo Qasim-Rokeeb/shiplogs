@@ -73,7 +73,7 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 NEXT_PUBLIC_GITHUB_REPO_URL=https://github.com/YOUR_USERNAME/shiplogs
 ```
 
-Find the URL and **publishable** key in Supabase: **Project Settings → API**. The older `anon` key also works as a fallback via `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+Find the URL and **publishable** key in Supabase: **Project Settings → API Keys**. The key starts with `sb_publishable_`.
 
 ### 5. Run the app
 
@@ -89,7 +89,7 @@ Open [http://localhost:3000](http://localhost:3000).
 2. Import it in [Vercel](https://vercel.com/new).
 3. Add the environment variables:
    - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY`)
+   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
    - `NEXT_PUBLIC_SITE_URL` (your production URL, e.g. `https://shiplogs.vercel.app`)
    - `NEXT_PUBLIC_GITHUB_REPO_URL` (your repo, e.g. `https://github.com/you/shiplogs`)
 4. Deploy.
