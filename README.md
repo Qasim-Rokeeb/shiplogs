@@ -32,7 +32,7 @@ It gives student leaders and dev communities a simple public system for running 
 ### 1. Clone and install
 
 ```bash
-git clone <your-repo-url> shiplogs
+git clone https://github.com/Qasim-Rokeeb/shiplogs.git
 cd shiplogs
 npm install
 ```
@@ -70,7 +70,7 @@ Fill in `.env.local`:
 NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your-key
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
-NEXT_PUBLIC_GITHUB_REPO_URL=https://github.com/YOUR_USERNAME/shiplogs
+NEXT_PUBLIC_GITHUB_REPO_URL=https://github.com/Qasim-Rokeeb/shiplogs
 ```
 
 Find the URL and **publishable** key in Supabase: **Project Settings → API Keys**. The key starts with `sb_publishable_`.
@@ -91,7 +91,7 @@ Open [http://localhost:3000](http://localhost:3000).
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
    - `NEXT_PUBLIC_SITE_URL` (your production URL, e.g. `https://shiplogs.vercel.app`)
-   - `NEXT_PUBLIC_GITHUB_REPO_URL` (your repo, e.g. `https://github.com/you/shiplogs`)
+   - `NEXT_PUBLIC_GITHUB_REPO_URL` (e.g. `https://github.com/Qasim-Rokeeb/shiplogs`)
 4. Deploy.
 5. Update Supabase Auth URL configuration with your production URL + `/auth/callback`.
 
