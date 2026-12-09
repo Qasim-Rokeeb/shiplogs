@@ -54,16 +54,18 @@ create index if not exists ship_logs_created_at_idx on public.ship_logs (created
 
 -- Keep only one active project per builder. If an older install already has
 -- duplicates, mark the most recent one active and the rest completed first.
+with ranked as (
+  select id, row_number() over (
+    partition by user_id order by created_at desc, id desc
+  ) as rn
+  from public.projects
+  where status = 'active'
+)
 update public.projects p
 set status = 'completed'
-where p.status = 'active'
-  and exists (
-    select 1
-    from public.projects p2
-    where p2.user_id = p.user_id
-      and p2.status = 'active'
-      and p2.created_at > p.created_at
-  );
+from ranked r
+where p.id = r.id
+  and r.rn > 1;
 
 create unique index if not exists one_active_project_per_user
   on public.projects (user_id)
@@ -103,7 +105,12 @@ begin
   insert into public.profiles (id, username, full_name, avatar_url)
   values (
     new.id,
-    coalesce(new.raw_user_meta_data ->> 'user_name', new.raw_user_meta_data ->> 'preferred_username', split_part(new.email, '@', 1)),
+    coalesce(
+      nullif(new.raw_user_meta_data ->> 'user_name', ''),
+      nullif(new.raw_user_meta_data ->> 'preferred_username', ''),
+      nullif(split_part(coalesce(new.email, ''), '@', 1), ''),
+      'builder-' || left(new.id::text, 8)
+    ),
     coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name'),
     new.raw_user_meta_data ->> 'avatar_url'
   )

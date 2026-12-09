@@ -95,6 +95,8 @@ Open [http://localhost:3000](http://localhost:3000).
 4. Deploy.
 5. Update Supabase Auth URL configuration with your production URL + `/auth/callback`.
 
+> **Free-tier note:** Supabase free projects pause after 7 days of inactivity. Before sharing a pitch/demo link, sign in or post a ship log to wake the project up (the first request can take a few seconds).
+
 ## Database schema
 
 The full schema is in [`schema.sql`](./schema.sql). Core tables:

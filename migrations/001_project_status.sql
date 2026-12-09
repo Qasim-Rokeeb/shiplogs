@@ -8,16 +8,18 @@ alter table public.projects
 create index if not exists projects_status_idx on public.projects (status);
 
 -- If duplicates exist, keep the most recent active project per builder.
+with ranked as (
+  select id, row_number() over (
+    partition by user_id order by created_at desc, id desc
+  ) as rn
+  from public.projects
+  where status = 'active'
+)
 update public.projects p
 set status = 'completed'
-where p.status = 'active'
-  and exists (
-    select 1
-    from public.projects p2
-    where p2.user_id = p.user_id
-      and p2.status = 'active'
-      and p2.created_at > p.created_at
-  );
+from ranked r
+where p.id = r.id
+  and r.rn > 1;
 
 create unique index if not exists one_active_project_per_user
   on public.projects (user_id)

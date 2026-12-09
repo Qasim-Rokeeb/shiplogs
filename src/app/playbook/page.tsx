@@ -189,6 +189,7 @@ export default function PlaybookPage() {
                 "Redirect URLs include your production domain",
                 "NEXT_PUBLIC_SUPABASE_URL set in Vercel",
                 "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY set in Vercel",
+                "Free-tier project is awake (it pauses after 7 days idle)",
                 "You signed in and declared a test project",
                 "You posted a test ship log",
                 "Cohort tag decided and shared with builders",
