@@ -1,5 +1,6 @@
 -- ShipLogs schema
 -- Run this in the Supabase SQL Editor (SQL Editor > New query).
+-- Safe to re-run: tables/indexes/policies/triggers are created idempotently.
 
 -- 1. Profiles (synced with GitHub Auth)
 create table if not exists public.profiles (
@@ -22,8 +23,13 @@ create table if not exists public.projects (
   repo_url text,
   live_url text,
   start_date date default current_date not null,
+  status text not null default 'active' check (status in ('active', 'completed')),
   created_at timestamptz default now()
 );
+
+-- Upgrade older installs that predate the status column.
+alter table public.projects
+  add column if not exists status text not null default 'active';
 
 -- 3. Daily Ship Logs
 create table if not exists public.ship_logs (
@@ -42,8 +48,26 @@ create table if not exists public.ship_logs (
 -- Helpful indexes
 create index if not exists projects_cohort_slug_idx on public.projects (cohort_slug);
 create index if not exists projects_user_id_idx on public.projects (user_id);
+create index if not exists projects_status_idx on public.projects (status);
 create index if not exists ship_logs_project_id_idx on public.ship_logs (project_id);
 create index if not exists ship_logs_created_at_idx on public.ship_logs (created_at desc);
+
+-- Keep only one active project per builder. If an older install already has
+-- duplicates, mark the most recent one active and the rest completed first.
+update public.projects p
+set status = 'completed'
+where p.status = 'active'
+  and exists (
+    select 1
+    from public.projects p2
+    where p2.user_id = p.user_id
+      and p2.status = 'active'
+      and p2.created_at > p.created_at
+  );
+
+create unique index if not exists one_active_project_per_user
+  on public.projects (user_id)
+  where status = 'active';
 
 -- Enable Row Level Security (RLS)
 alter table public.profiles enable row level security;
@@ -51,11 +75,18 @@ alter table public.projects enable row level security;
 alter table public.ship_logs enable row level security;
 
 -- Public read access for community transparency
+drop policy if exists "Public read profiles" on public.profiles;
+drop policy if exists "Public read projects" on public.projects;
+drop policy if exists "Public read logs" on public.ship_logs;
 create policy "Public read profiles" on public.profiles for select using (true);
 create policy "Public read projects" on public.projects for select using (true);
 create policy "Public read logs" on public.ship_logs for select using (true);
 
 -- Authenticated builders manage only their own rows
+drop policy if exists "Users insert own profile" on public.profiles;
+drop policy if exists "Users update own profile" on public.profiles;
+drop policy if exists "Users manage own projects" on public.projects;
+drop policy if exists "Users manage own logs" on public.ship_logs;
 create policy "Users insert own profile" on public.profiles for insert with check (auth.uid() = id);
 create policy "Users update own profile" on public.profiles for update using (auth.uid() = id);
 create policy "Users manage own projects" on public.projects for all using (auth.uid() = user_id);

@@ -35,13 +35,15 @@ export default async function DashboardPage() {
     { onConflict: "id", ignoreDuplicates: false }
   );
 
-  const { data: project } = await supabase
+  const { data: projects } = await supabase
     .from("projects")
     .select("*")
     .eq("user_id", user.id)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .order("created_at", { ascending: false });
+
+  // Treat a missing status column (older schema) as active.
+  const project =
+    (projects as Project[] | null)?.find((p) => p.status !== "completed") ?? null;
 
   if (!project) {
     return (

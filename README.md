@@ -8,12 +8,16 @@ It gives student leaders and dev communities a simple public system for running 
 
 ## Features
 
-- **Live public ship feed** (`/`) — latest builder logs with filters: All Ships, Today, Needs Unblocking
+- **Live public ship feed** (`/`) — latest builder logs with filters: All Ships, Today, Needs Unblocking, plus a stack filter
 - **GitHub OAuth** (`/auth`) — one-click sign-in via Supabase Auth, profile auto-created from GitHub metadata
 - **Project declaration** (`/dashboard/setup`) — one concrete 30-day project per builder with cohort tag + Supabase stack pills
+- **Project editing** (`/dashboard/project/edit`) — fix the goal, stack, cohort tag, or links
 - **Daily ship composer** (`/dashboard`) — 60-second log (what shipped, next target, blocker) + 30-day heatmap + copy X/LinkedIn update
+- **Log edit/delete** — fix a typo or remove a mistaken blocker right after posting
+- **Sprint completion flow** — finishing day 30 archives the project and unlocks the next build
 - **Cohort leaderboard** (`/cohort/[slug]`) — active builders, completion bars, streaks, recent logs
 - **Cohort playbook** (`/playbook`) — fork-and-run guide for community organizers
+- **Social previews** — generated Open Graph / Twitter image and SVG favicon out of the box
 
 ## Tech stack
 
@@ -38,6 +42,9 @@ npm install
 1. Go to [supabase.com/dashboard](https://supabase.com/dashboard) and create a new project (free tier is fine).
 2. Open **SQL Editor** and run the contents of [`schema.sql`](./schema.sql).
    - This creates `profiles`, `projects`, `ship_logs`, RLS policies, indexes, and a trigger that auto-creates profiles on GitHub sign-in.
+   - It also enforces **one active project per builder** at the database level.
+3. Optional: run [`seed.sql`](./seed.sql) to load 6 demo builders, projects, and logs so the feed isn't empty.
+   - Upgrade an older install instead? Run [`migrations/001_project_status.sql`](./migrations/001_project_status.sql).
 
 ### 3. Enable GitHub OAuth
 
@@ -93,12 +100,13 @@ Open [http://localhost:3000](http://localhost:3000).
 The full schema is in [`schema.sql`](./schema.sql). Core tables:
 
 - **`profiles`** — synced from GitHub Auth (username, name, avatar)
-- **`projects`** — one 30-day build per builder (title, tagline, cohort, stack, links)
+- **`projects`** — one active 30-day build per builder (title, tagline, cohort, stack, links, `status`)
 - **`ship_logs`** — daily logs (day 1-30, shipped summary, next target, blocker, proof link)
 
 RLS is enabled on all tables:
 - Public read access for community transparency
 - Authenticated users can only insert/update their own rows
+- A partial unique index (`one_active_project_per_user`) prevents duplicate active projects
 
 ## Project structure
 

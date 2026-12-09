@@ -15,8 +15,11 @@ import {
   Flame,
   GitBranch,
   Loader2,
+  Pencil,
   Rocket,
   Share2,
+  Trash2,
+  X,
 } from "lucide-react";
 
 export function DashboardComposer({
@@ -70,6 +73,17 @@ export function DashboardComposer({
   const [copied, setCopied] = useState<"x" | "linkedin" | null>(null);
   const [justShipped, setJustShipped] = useState<number | null>(null);
   const [lastShare, setLastShare] = useState<{ day: number; shipped: string; next: string } | null>(null);
+
+  // Log editing / deletion
+  const [editingLog, setEditingLog] = useState<ShipLog | null>(null);
+  const [editSummary, setEditSummary] = useState("");
+  const [editNext, setEditNext] = useState("");
+  const [editBlocker, setEditBlocker] = useState("");
+  const [editHasBlocker, setEditHasBlocker] = useState(false);
+  const [editProof, setEditProof] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [startingNext, setStartingNext] = useState(false);
 
   const latestLog = logs[logs.length - 1];
   const activeDay = isComplete ? 30 : nextDay <= 30 ? nextDay : 30;
@@ -163,6 +177,117 @@ export function DashboardComposer({
     }
   }
 
+  function beginEdit(log: ShipLog) {
+    setEditingLog(log);
+    setEditSummary(log.shipped_summary);
+    setEditNext(log.next_target);
+    setEditBlocker(log.blocker ?? "");
+    setEditHasBlocker(Boolean(log.blocker && log.blocker.trim()));
+    setEditProof(log.proof_url ?? "");
+    setError(null);
+  }
+
+  function cancelEdit() {
+    setEditingLog(null);
+  }
+
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingLog) return;
+    if (!editSummary.trim() || !editNext.trim()) {
+      setError("Shipped summary and next target are required.");
+      return;
+    }
+
+    setSavingEdit(true);
+    setError(null);
+
+    try {
+      const supabase = createClient();
+      const { error: updateError } = await supabase
+        .from("ship_logs")
+        .update({
+          shipped_summary: editSummary.trim().slice(0, 280),
+          next_target: editNext.trim(),
+          blocker: editHasBlocker && editBlocker.trim() ? editBlocker.trim() : null,
+          proof_url: editProof.trim() || null,
+        })
+        .eq("id", editingLog.id);
+
+      if (updateError) {
+        setError(updateError.message);
+        return;
+      }
+
+      setEditingLog(null);
+      setLastShare({
+        day: editingLog.day_number,
+        shipped: editSummary.trim().slice(0, 280),
+        next: editNext.trim(),
+      });
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the log.");
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function deleteLog(log: ShipLog) {
+    if (!window.confirm(`Delete your Day ${log.day_number} ship log? This can't be undone.`)) {
+      return;
+    }
+
+    setDeletingId(log.id);
+    setError(null);
+
+    try {
+      const supabase = createClient();
+      const { error: deleteError } = await supabase
+        .from("ship_logs")
+        .delete()
+        .eq("id", log.id);
+
+      if (deleteError) {
+        setError(deleteError.message);
+        return;
+      }
+
+      setExtraLoggedDays((prev) => prev.filter((d) => d !== log.day_number));
+      if (editingLog?.id === log.id) setEditingLog(null);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete the log.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function startNextBuild() {
+    setStartingNext(true);
+    setError(null);
+
+    try {
+      const supabase = createClient();
+      const { error: updateError } = await supabase
+        .from("projects")
+        .update({ status: "completed" })
+        .eq("id", project.id);
+
+      if (updateError) {
+        setError(updateError.message);
+        return;
+      }
+
+      router.push("/dashboard/setup");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not complete the project.");
+    } finally {
+      setStartingNext(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -178,6 +303,12 @@ export function DashboardComposer({
             {(project.supabase_features || []).map((f) => (
               <span key={f} className="pill">{f}</span>
             ))}
+            <Link
+              href="/dashboard/project/edit"
+              className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-accent transition"
+            >
+              <Pencil size={12} /> Edit project
+            </Link>
             {project.repo_url && (
               <a href={project.repo_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-accent transition ml-1">
                 <GitBranch size={13} /> Repo
@@ -229,6 +360,17 @@ export function DashboardComposer({
               <p className="mt-2 text-sm text-ink-muted">
                 That&apos;s the whole game. Share your journey and start the next build.
               </p>
+              <button
+                onClick={startNextBuild}
+                disabled={startingNext}
+                className="btn-primary mt-5"
+              >
+                {startingNext ? <Loader2 size={16} className="animate-spin" /> : <Rocket size={16} />}
+                {startingNext ? "Closing sprint..." : "Start next 30-day build"}
+              </button>
+              {error && (
+                <p className="mt-3 text-sm text-red-300">{error}</p>
+              )}
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-5">
@@ -419,17 +561,134 @@ export function DashboardComposer({
                 [...logs]
                   .reverse()
                   .slice(0, 5)
-                  .map((log) => (
-                    <div key={log.id} className="rounded-lg border border-border bg-[#161616] px-4 py-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="font-mono text-xs text-accent">{dayLabel(log.day_number)}</span>
-                        {log.blocker && (
-                          <span className="font-mono text-[10px] text-warn">BLOCKED</span>
+                  .map((log) => {
+                    const isEditing = editingLog?.id === log.id;
+                    return (
+                      <div key={log.id} className="rounded-lg border border-border bg-[#161616] px-4 py-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs text-accent">{dayLabel(log.day_number)}</span>
+                            {log.blocker && (
+                              <span className="font-mono text-[10px] text-warn">NEEDS UNBLOCK</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => beginEdit(log)}
+                              className="rounded-md p-1.5 text-ink-muted transition hover:bg-surface-hover hover:text-ink"
+                              title="Edit this log"
+                            >
+                              <Pencil size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteLog(log)}
+                              disabled={deletingId === log.id}
+                              className="rounded-md p-1.5 text-ink-muted transition hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
+                              title="Delete this log"
+                            >
+                              {deletingId === log.id ? (
+                                <Loader2 size={13} className="animate-spin" />
+                              ) : (
+                                <Trash2 size={13} />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {isEditing ? (
+                          <form onSubmit={saveEdit} className="mt-3 space-y-3">
+                            <div>
+                              <div className="mb-1 flex items-center justify-between">
+                                <label className="text-xs text-ink-muted">What shipped</label>
+                                <span className="font-mono text-[10px] text-ink-muted">{editSummary.length}/280</span>
+                              </div>
+                              <textarea
+                                className="input min-h-[72px] resize-y text-sm"
+                                value={editSummary}
+                                onChange={(e) => setEditSummary(e.target.value.slice(0, 280))}
+                                maxLength={280}
+                                required
+                              />
+                            </div>
+                            <div>
+                              <label className="text-xs text-ink-muted">Next 24h target</label>
+                              <input
+                                className="input mt-1 text-sm"
+                                value={editNext}
+                                onChange={(e) => setEditNext(e.target.value)}
+                                required
+                              />
+                            </div>
+                            <div className="flex items-center justify-between">
+                              <label className="text-xs text-ink-muted">Blocker?</label>
+                              <button
+                                type="button"
+                                onClick={() => setEditHasBlocker((v) => !v)}
+                                className={cn(
+                                  "relative inline-flex h-6 w-11 items-center rounded-full border transition",
+                                  editHasBlocker ? "border-warn/40 bg-warn/20" : "border-border bg-[#1a1a1a]"
+                                )}
+                                aria-pressed={editHasBlocker}
+                              >
+                                <span
+                                  className={cn(
+                                    "inline-block h-4 w-4 transform rounded-full transition",
+                                    editHasBlocker ? "translate-x-5 bg-warn" : "translate-x-1 bg-[#666]"
+                                  )}
+                                />
+                              </button>
+                            </div>
+                            {editHasBlocker && (
+                              <textarea
+                                className="input min-h-[60px] resize-y border-warn/30 text-sm focus:border-warn focus:ring-warn/30"
+                                placeholder="What's blocking you?"
+                                value={editBlocker}
+                                onChange={(e) => setEditBlocker(e.target.value)}
+                                maxLength={280}
+                              />
+                            )}
+                            <div>
+                              <label className="text-xs text-ink-muted">Proof link</label>
+                              <input
+                                className="input mt-1 text-sm"
+                                value={editProof}
+                                onChange={(e) => setEditProof(e.target.value)}
+                                placeholder="https://github.com/..."
+                                type="url"
+                              />
+                            </div>
+                            {error && <p className="text-xs text-red-300">{error}</p>}
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="submit"
+                                disabled={savingEdit}
+                                className="btn-primary !px-3 !py-1.5 text-xs"
+                              >
+                                {savingEdit ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                                {savingEdit ? "Saving..." : "Save"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={cancelEdit}
+                                className="btn-secondary !px-3 !py-1.5 text-xs"
+                              >
+                                <X size={13} /> Cancel
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <>
+                            <p className="mt-2 text-sm text-[#D4D4D4] line-clamp-2">{log.shipped_summary}</p>
+                            {log.blocker && (
+                              <p className="mt-1.5 text-xs text-warn/90 line-clamp-2">{log.blocker}</p>
+                            )}
+                          </>
                         )}
                       </div>
-                      <p className="mt-2 text-sm text-[#D4D4D4] line-clamp-2">{log.shipped_summary}</p>
-                    </div>
-                  ))
+                    );
+                  })
               )}
             </div>
           </div>

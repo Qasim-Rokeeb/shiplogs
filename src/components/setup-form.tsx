@@ -2,21 +2,26 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { SUPABASE_FEATURES, normalizeCohortSlug } from "@/lib/utils";
-import { Rocket, Loader2 } from "lucide-react";
+import type { Project } from "@/lib/types";
+import { Rocket, Loader2, Save } from "lucide-react";
 
-export function SetupForm() {
+export function SetupForm({ project }: { project?: Project }) {
   const router = useRouter();
+  const isEditing = Boolean(project);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [title, setTitle] = useState("");
-  const [tagline, setTagline] = useState("");
-  const [cohortSlug, setCohortSlug] = useState("global-30d");
-  const [features, setFeatures] = useState<string[]>(["Auth", "Database"]);
-  const [repoUrl, setRepoUrl] = useState("");
-  const [liveUrl, setLiveUrl] = useState("");
+  const [title, setTitle] = useState(project?.title ?? "");
+  const [tagline, setTagline] = useState(project?.tagline ?? "");
+  const [cohortSlug, setCohortSlug] = useState(project?.cohort_slug ?? "global-30d");
+  const [features, setFeatures] = useState<string[]>(
+    project?.supabase_features ?? ["Auth", "Database"]
+  );
+  const [repoUrl, setRepoUrl] = useState(project?.repo_url ?? "");
+  const [liveUrl, setLiveUrl] = useState(project?.live_url ?? "");
 
   function toggleFeature(feature: string) {
     setFeatures((prev) =>
@@ -42,20 +47,24 @@ export function SetupForm() {
       }
 
       const payload = {
-        user_id: user.id,
         title: title.trim(),
         tagline: tagline.trim(),
         cohort_slug: normalizeCohortSlug(cohortSlug),
         supabase_features: features,
         repo_url: repoUrl.trim() || null,
         live_url: liveUrl.trim() || null,
-        start_date: new Date().toISOString().slice(0, 10),
       };
 
-      const { error: insertError } = await supabase.from("projects").insert(payload);
+      const { error: saveError } = isEditing
+        ? await supabase.from("projects").update(payload).eq("id", project!.id)
+        : await supabase.from("projects").insert({
+            ...payload,
+            user_id: user.id,
+            start_date: new Date().toISOString().slice(0, 10),
+          });
 
-      if (insertError) {
-        setError(insertError.message);
+      if (saveError) {
+        setError(saveError.message);
         setLoading(false);
         return;
       }
@@ -183,10 +192,29 @@ export function SetupForm() {
           <p className="text-xs text-ink-muted">
             <span className="font-mono text-accent">Single-project lock:</span> one active 30-day build per builder.
           </p>
-          <button type="submit" disabled={loading} className="btn-primary justify-center sm:w-auto">
-            {loading ? <Loader2 size={16} className="animate-spin" /> : <Rocket size={16} />}
-            {loading ? "Creating project..." : "Lock in & start Day 1"}
-          </button>
+          <div className="flex items-center gap-3">
+            {isEditing && (
+              <Link href="/dashboard" className="btn-secondary justify-center">
+                Cancel
+              </Link>
+            )}
+            <button type="submit" disabled={loading} className="btn-primary justify-center sm:w-auto">
+              {loading ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : isEditing ? (
+                <Save size={16} />
+              ) : (
+                <Rocket size={16} />
+              )}
+              {loading
+                ? isEditing
+                  ? "Saving..."
+                  : "Creating project..."
+                : isEditing
+                  ? "Save changes"
+                  : "Lock in & start Day 1"}
+            </button>
+          </div>
         </div>
       </div>
     </form>

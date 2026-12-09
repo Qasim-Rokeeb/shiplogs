@@ -25,25 +25,42 @@ const TABS: { key: FilterKey; label: string }[] = [
 
 export function Feed({ items }: { items: ShipLogFeedItem[] }) {
   const [filter, setFilter] = useState<FilterKey>("all");
+  const [stack, setStack] = useState<string | null>(null);
+
+  const stacks = useMemo(
+    () =>
+      Array.from(
+        new Set(items.flatMap((i) => i.project?.supabase_features ?? []))
+      ).sort(),
+    [items]
+  );
+
+  const scoped = useMemo(
+    () =>
+      stack
+        ? items.filter((i) => (i.project?.supabase_features ?? []).includes(stack))
+        : items,
+    [items, stack]
+  );
 
   const filtered = useMemo(() => {
-    if (filter === "today") return items.filter((i) => isToday(i.created_at));
-    if (filter === "blocked") return items.filter((i) => i.blocker && i.blocker.trim().length > 0);
-    return items;
-  }, [items, filter]);
+    if (filter === "today") return scoped.filter((i) => isToday(i.created_at));
+    if (filter === "blocked") return scoped.filter((i) => i.blocker && i.blocker.trim().length > 0);
+    return scoped;
+  }, [scoped, filter]);
 
   const counts = useMemo(
     () => ({
-      all: items.length,
-      today: items.filter((i) => isToday(i.created_at)).length,
-      blocked: items.filter((i) => i.blocker && i.blocker.trim().length > 0).length,
+      all: scoped.length,
+      today: scoped.filter((i) => isToday(i.created_at)).length,
+      blocked: scoped.filter((i) => i.blocker && i.blocker.trim().length > 0).length,
     }),
-    [items]
+    [scoped]
   );
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         <span className="mr-2 inline-flex items-center gap-2 text-sm text-ink-muted">
           <Filter size={14} /> Filter
         </span>
@@ -71,8 +88,39 @@ export function Feed({ items }: { items: ShipLogFeedItem[] }) {
         ))}
       </div>
 
+      {stacks.length > 0 && (
+        <div className="mb-6 flex flex-wrap items-center gap-2">
+          <span className="mr-1 font-mono text-[10px] tracking-widest text-ink-muted">STACK</span>
+          <button
+            onClick={() => setStack(null)}
+            className={cn(
+              "rounded-md border px-2.5 py-1 font-mono text-[11px] transition",
+              stack === null
+                ? "border-accent/40 bg-accent-muted text-accent"
+                : "border-border bg-transparent text-ink-muted hover:bg-surface-hover hover:text-ink"
+            )}
+          >
+            All
+          </button>
+          {stacks.map((s) => (
+            <button
+              key={s}
+              onClick={() => setStack(stack === s ? null : s)}
+              className={cn(
+                "rounded-md border px-2.5 py-1 font-mono text-[11px] transition",
+                stack === s
+                  ? "border-accent/40 bg-accent-muted text-accent"
+                  : "border-border bg-transparent text-ink-muted hover:bg-surface-hover hover:text-ink"
+              )}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+
       {filtered.length === 0 ? (
-        <EmptyFeed filter={filter} />
+        <EmptyFeed filter={filter} stack={stack} />
       ) : (
         <div className="grid gap-4">
           {filtered.map((item) => (
@@ -138,9 +186,9 @@ function FeedCard({ item }: { item: ShipLogFeedItem }) {
             {dayLabel(item.day_number)}
           </span>
           {isBlocked && (
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-warn/30 bg-warn/10 px-2.5 py-1.5 font-mono text-[11px] text-warn">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-warn/30 bg-warn/10 px-2.5 py-1.5 font-mono text-[11px] text-warn" title="This builder flagged a blocker and needs help">
               <AlertCircle size={12} />
-              BLOCKED
+              NEEDS UNBLOCK
             </span>
           )}
         </div>
@@ -161,6 +209,9 @@ function FeedCard({ item }: { item: ShipLogFeedItem }) {
           <div className="rounded-lg border border-warn/20 bg-warn/[0.06] px-3 py-2.5">
             <p className="mb-1 font-mono text-[10px] tracking-widest text-warn">BLOCKER</p>
             <p className="text-sm leading-relaxed text-[#E8C97A]">{item.blocker}</p>
+            <p className="mt-1.5 text-xs text-warn/60">
+              Needs unblocking — peers and community leads, jump in.
+            </p>
           </div>
         )}
 
@@ -209,7 +260,7 @@ function FeedCard({ item }: { item: ShipLogFeedItem }) {
   );
 }
 
-function EmptyFeed({ filter }: { filter: FilterKey }) {
+function EmptyFeed({ filter, stack }: { filter: FilterKey; stack?: string | null }) {
   const messages: Record<FilterKey, { title: string; body: string }> = {
     all: {
       title: "No ships yet",
@@ -224,7 +275,12 @@ function EmptyFeed({ filter }: { filter: FilterKey }) {
       body: "No builders are flagged as blocked. That's a good sign — or a quiet one.",
     },
   };
-  const m = messages[filter];
+  const m = stack
+    ? {
+        title: `No ${stack} ships here`,
+        body: "Nobody has shipped with this stack under the current filters. Try another stack or clear the filter.",
+      }
+    : messages[filter];
   return (
     <div className="card flex flex-col items-center justify-center px-6 py-16 text-center">
       <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-[#181818] text-ink-muted">

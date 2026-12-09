@@ -18,13 +18,16 @@ export default async function SetupPage() {
     redirect("/auth?next=/dashboard/setup");
   }
 
-  const { data: project } = await supabase
+  const { data: projects } = await supabase
     .from("projects")
-    .select("id")
-    .eq("user_id", user.id)
-    .maybeSingle();
+    .select("id, status")
+    .eq("user_id", user.id);
 
-  if (project) {
+  const hasActive = (projects || []).some(
+    (p: { status?: string }) => p.status !== "completed"
+  );
+
+  if (hasActive) {
     redirect("/dashboard");
   }
 

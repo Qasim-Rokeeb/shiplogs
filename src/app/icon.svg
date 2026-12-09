@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ShipLogs">
+  <rect width="64" height="64" rx="14" fill="#121212"/>
+  <path d="M32 11 54 47H10L32 11Z" fill="none" stroke="#3ECF8E" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M22 39h20" stroke="#3ECF8E" stroke-width="4.5" stroke-linecap="round"/>
+  <circle cx="32" cy="30" r="3" fill="#3ECF8E"/>
+</svg>

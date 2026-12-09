@@ -17,6 +17,7 @@ export type Project = {
   repo_url: string | null;
   live_url: string | null;
   start_date: string;
+  status: "active" | "completed";
   created_at: string;
 };
 
