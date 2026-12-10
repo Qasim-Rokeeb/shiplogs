@@ -12,9 +12,10 @@ async function getFeed(): Promise<ShipLogFeedItem[]> {
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("ship_logs")
+      // `*` keeps the feed working even before migration 002 adds resolved_at.
       .select(
         `
-        id, project_id, user_id, day_number, shipped_summary, next_target, blocker, proof_url, created_at,
+        *,
         project:projects(title, cohort_slug, supabase_features, repo_url, live_url, start_date),
         profile:profiles(username, full_name, avatar_url)
       `

@@ -7,6 +7,7 @@ import {
   AlertCircle,
   ArrowUpRight,
   Calendar,
+  CheckCircle2,
   ExternalLink,
   Filter,
   GitBranch,
@@ -45,7 +46,8 @@ export function Feed({ items }: { items: ShipLogFeedItem[] }) {
 
   const filtered = useMemo(() => {
     if (filter === "today") return scoped.filter((i) => isToday(i.created_at));
-    if (filter === "blocked") return scoped.filter((i) => i.blocker && i.blocker.trim().length > 0);
+    if (filter === "blocked")
+      return scoped.filter((i) => i.blocker && i.blocker.trim().length > 0 && !i.resolved_at);
     return scoped;
   }, [scoped, filter]);
 
@@ -53,7 +55,9 @@ export function Feed({ items }: { items: ShipLogFeedItem[] }) {
     () => ({
       all: scoped.length,
       today: scoped.filter((i) => isToday(i.created_at)).length,
-      blocked: scoped.filter((i) => i.blocker && i.blocker.trim().length > 0).length,
+      blocked: scoped.filter(
+        (i) => i.blocker && i.blocker.trim().length > 0 && !i.resolved_at
+      ).length,
     }),
     [scoped]
   );
@@ -138,7 +142,8 @@ function FeedCard({ item }: { item: ShipLogFeedItem }) {
   const username = profile?.username || "builder";
   const avatar = profile?.avatar_url;
   const cohort = project?.cohort_slug || "global-30d";
-  const isBlocked = !!(item.blocker && item.blocker.trim());
+  const hasBlocker = !!(item.blocker && item.blocker.trim());
+  const isBlocked = hasBlocker && !item.resolved_at;
 
   return (
     <article className="card p-5 sm:p-6">
@@ -191,6 +196,12 @@ function FeedCard({ item }: { item: ShipLogFeedItem }) {
               NEEDS UNBLOCK
             </span>
           )}
+          {hasBlocker && item.resolved_at && (
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-accent/25 bg-accent/10 px-2.5 py-1.5 font-mono text-[11px] text-accent" title={`Blocker resolved ${formatRelativeDate(item.resolved_at)}`}>
+              <CheckCircle2 size={12} />
+              UNBLOCKED
+            </span>
+          )}
         </div>
       </div>
 
@@ -205,12 +216,40 @@ function FeedCard({ item }: { item: ShipLogFeedItem }) {
           <p className="text-sm leading-relaxed text-ink-muted">{item.next_target}</p>
         </div>
 
-        {isBlocked && (
-          <div className="rounded-lg border border-warn/20 bg-warn/[0.06] px-3 py-2.5">
-            <p className="mb-1 font-mono text-[10px] tracking-widest text-warn">BLOCKER</p>
-            <p className="text-sm leading-relaxed text-[#E8C97A]">{item.blocker}</p>
-            <p className="mt-1.5 text-xs text-warn/60">
-              Needs unblocking — peers and community leads, jump in.
+        {hasBlocker && (
+          <div
+            className={cn(
+              "rounded-lg border px-3 py-2.5",
+              item.resolved_at
+                ? "border-accent/20 bg-accent/[0.06]"
+                : "border-warn/20 bg-warn/[0.06]"
+            )}
+          >
+            <p
+              className={cn(
+                "mb-1 font-mono text-[10px] tracking-widest",
+                item.resolved_at ? "text-accent" : "text-warn"
+              )}
+            >
+              {item.resolved_at ? "BLOCKER RESOLVED" : "BLOCKER"}
+            </p>
+            <p
+              className={cn(
+                "text-sm leading-relaxed",
+                item.resolved_at ? "text-[#9FD9BE]" : "text-[#E8C97A]"
+              )}
+            >
+              {item.blocker}
+            </p>
+            <p
+              className={cn(
+                "mt-1.5 text-xs",
+                item.resolved_at ? "text-accent/60" : "text-warn/60"
+              )}
+            >
+              {item.resolved_at
+                ? `Cleared ${formatRelativeDate(item.resolved_at)} — back to shipping.`
+                : "Needs unblocking — peers and community leads, jump in."}
             </p>
           </div>
         )}

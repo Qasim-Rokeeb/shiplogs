@@ -29,6 +29,7 @@ export type ShipLog = {
   shipped_summary: string;
   next_target: string;
   blocker: string | null;
+  resolved_at: string | null;
   proof_url: string | null;
   created_at: string;
 };
@@ -43,5 +44,5 @@ export type ShipLogFeedItem = ShipLog & {
 
 export type ProjectWithProfile = Project & {
   profile: Pick<Profile, "username" | "full_name" | "avatar_url"> | null;
-  ship_logs: Pick<ShipLog, "id" | "day_number" | "created_at" | "blocker">[];
+  ship_logs: Pick<ShipLog, "id" | "day_number" | "created_at" | "blocker" | "resolved_at">[];
 };

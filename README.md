@@ -12,10 +12,12 @@ It gives student leaders and dev communities a simple public system for running 
 - **GitHub OAuth** (`/auth`) — one-click sign-in via Supabase Auth, profile auto-created from GitHub metadata
 - **Project declaration** (`/dashboard/setup`) — one concrete 30-day project per builder with cohort tag + Supabase stack pills
 - **Project editing** (`/dashboard/project/edit`) — fix the goal, stack, cohort tag, or links
-- **Daily ship composer** (`/dashboard`) — 60-second log (what shipped, next target, blocker) + 30-day heatmap + copy X/LinkedIn update
+- **Daily ship composer** (`/dashboard`) — one log per calendar day (what shipped, next target, blocker) + 30-day heatmap + copy X/LinkedIn update
+- **Calendar-anchored 30-day sprints** — day 1 is the project's start date, so "day 12" is a real date; missed days are marked and can't be backfilled
+- **Blocker resolution** — the author can mark a blocker resolved, which clears it from the "Needs Unblocking" feed and keeps the history visible as `UNBLOCKED`
 - **Log edit/delete** — fix a typo or remove a mistaken blocker right after posting
-- **Sprint completion flow** — finishing day 30 archives the project and unlocks the next build
-- **Cohort leaderboard** (`/cohort/[slug]`) — active builders, completion bars, streaks, recent logs
+- **Sprint completion flow** — when the 30 calendar days end, the project archives and the next build unlocks
+- **Cohort leaderboard** (`/cohort/[slug]`) — active builders, completion bars, calendar streaks, recent logs; unknown cohorts 404
 - **Cohort playbook** (`/playbook`) — fork-and-run guide for community organizers
 - **Social previews** — generated Open Graph / Twitter image and SVG favicon out of the box
 
@@ -44,7 +46,8 @@ npm install
    - This creates `profiles`, `projects`, `ship_logs`, RLS policies, indexes, and a trigger that auto-creates profiles on GitHub sign-in.
    - It also enforces **one active project per builder** at the database level.
 3. Optional: run [`seed.sql`](./seed.sql) to load 6 demo builders, projects, and logs so the feed isn't empty.
-   - Upgrade an older install instead? Run [`migrations/001_project_status.sql`](./migrations/001_project_status.sql).
+   - Upgrade an older install instead? Run [`migrations/001_project_status.sql`](./migrations/001_project_status.sql) then [`migrations/002_daily_sprint_and_blocker_resolution.sql`](./migrations/002_daily_sprint_and_blocker_resolution.sql).
+   - `seed.sql` is safe to re-run: it re-anchors demo history to consecutive days ending today.
 
 ### 3. Enable GitHub OAuth
 
@@ -109,6 +112,28 @@ This repo ships with [`.github/workflows/keepalive.yml`](./.github/workflows/kee
 4. A green run with `Supabase responded OK` means the project is awake.
 
 Scheduled workflows only run on the **default branch**, so make sure the file is pushed to `master`.
+
+## How the 30 days work
+
+A sprint is anchored to **real calendar days**, not to how many times you happened to log:
+
+| | |
+|---|---|
+| **Day 1** | the project's `start_date` |
+| **Day N** | `start_date + (N - 1)` days |
+| **Today's log** | only today's day number can be logged, once |
+| **Missed day** | stays missed — no backfilling |
+| **Streak** | consecutive calendar days with a ship (today gets a grace period until midnight) |
+| **Sprint end** | 30 calendar days after day 1; then "Start next build" archives the project |
+
+This is deliberate: an accountability sprint that lets you log 30 times on the last Thursday is a to-do list, not a habit. The heatmap marks each tile as **Shipped / Today / Missed / Upcoming**, and missed days are counted on the dashboard.
+
+If you need to reset a test sprint, set a new start date and clear its logs:
+
+```sql
+update public.projects set start_date = current_date where id = '<project-id>';
+delete from public.ship_logs where project_id = '<project-id>';
+```
 
 ## Database schema
 

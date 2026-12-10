@@ -308,3 +308,34 @@ values
     null, 'https://github.com/leo/indiestack/pull/58', now() - interval '3 hours'
   )
 on conflict (project_id, day_number) do nothing;
+
+-- 4. One historically resolved blocker, so the UI can show the UNBLOCKED state.
+update public.ship_logs
+set blocker = 'Realtime channel dropped on tab switch. Fixed by re-subscribing on focus.',
+    resolved_at = now() - interval '1 day'
+where id = '20000000-0000-4000-8000-00000000000c';
+
+-- 5. Anchor demo history to consecutive calendar days ending today, so the
+--    daily model (day N == start_date + N - 1) lines up for every demo project.
+with seeded as (
+  select id, day_number, max(day_number) over (partition by project_id) as max_day
+  from public.ship_logs
+  where id::text like '20000000-%'
+)
+update public.ship_logs s
+set created_at = now() - ((seeded.max_day - seeded.day_number) * interval '1 day')
+from seeded
+where s.id = seeded.id;
+
+update public.projects p
+set start_date = sub.aligned
+from (
+  select distinct on (project_id)
+    project_id,
+    (created_at::date - (day_number - 1)) as aligned
+  from public.ship_logs
+  where project_id::text like '10000000-%'
+  order by project_id, day_number asc
+) sub
+where p.id = sub.project_id;
+

@@ -40,10 +40,15 @@ create table if not exists public.ship_logs (
   shipped_summary text not null,
   next_target text not null,
   blocker text,
+  resolved_at timestamptz,
   proof_url text,
   created_at timestamptz default now(),
   unique(project_id, day_number)
 );
+
+-- Upgrade older installs that predate blocker resolution.
+alter table public.ship_logs
+  add column if not exists resolved_at timestamptz;
 
 -- Helpful indexes
 create index if not exists projects_cohort_slug_idx on public.projects (cohort_slug);
@@ -51,6 +56,9 @@ create index if not exists projects_user_id_idx on public.projects (user_id);
 create index if not exists projects_status_idx on public.projects (status);
 create index if not exists ship_logs_project_id_idx on public.ship_logs (project_id);
 create index if not exists ship_logs_created_at_idx on public.ship_logs (created_at desc);
+create index if not exists ship_logs_unresolved_blockers_idx
+  on public.ship_logs (created_at desc)
+  where blocker is not null and resolved_at is null;
 
 -- Keep only one active project per builder. If an older install already has
 -- duplicates, mark the most recent one active and the rest completed first.

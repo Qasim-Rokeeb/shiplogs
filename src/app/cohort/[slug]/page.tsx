@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import type { ProjectWithProfile, ShipLogFeedItem } from "@/lib/types";
 import { cohortLabel, dayLabel, formatRelativeDate, cn } from "@/lib/utils";
-import { ArrowRight, Flame, Rocket, Users, AlertCircle, ExternalLink, GitBranch, ArrowUpRight } from "lucide-react";
+import { ArrowRight, Flame, Rocket, Users, AlertCircle, CheckCircle2, ExternalLink, GitBranch, ArrowUpRight } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -30,13 +30,17 @@ export default async function CohortPage({ params }: Props) {
     .from("projects")
     .select(
       `
-      id, user_id, title, tagline, cohort_slug, supabase_features, repo_url, live_url, start_date, created_at,
+      *,
       profile:profiles(username, full_name, avatar_url),
-      ship_logs(id, day_number, created_at, blocker)
+      ship_logs(*)
     `
     )
     .eq("cohort_slug", slug)
     .order("created_at", { ascending: false });
+
+  // Cohorts are created implicitly by the first project that uses the slug,
+  // so an unknown slug is a 404 rather than an empty page.
+  if (!projectsData || projectsData.length === 0) notFound();
 
   const projectIds = ((projectsData as unknown as ProjectWithProfile[]) || []).map((p) => p.id);
 
@@ -45,7 +49,7 @@ export default async function CohortPage({ params }: Props) {
         .from("ship_logs")
         .select(
           `
-          id, project_id, user_id, day_number, shipped_summary, next_target, blocker, proof_url, created_at,
+          *,
           project:projects(title, cohort_slug, supabase_features, repo_url, live_url, start_date),
           profile:profiles(username, full_name, avatar_url)
         `
@@ -59,12 +63,20 @@ export default async function CohortPage({ params }: Props) {
     const logs = p.ship_logs || [];
     const daysShipped = logs.length;
     const maxDay = logs.reduce((m, l) => Math.max(m, l.day_number), 0);
-    const sorted = [...logs].map((l) => l.day_number).sort((a, b) => a - b);
+
+    // Streak = consecutive calendar days with a ship, anchored at the most
+    // recent log. Day numbers are calendar-anchored, but deriving the streak
+    // from real dates keeps it honest even for older/misaligned data.
+    const dayKeys = Array.from(
+      new Set(logs.map((l) => new Date(l.created_at).toISOString().slice(0, 10)))
+    ).sort();
     let streak = 0;
-    if (sorted.length > 0) {
+    if (dayKeys.length > 0) {
       streak = 1;
-      for (let i = sorted.length - 1; i > 0; i--) {
-        if (sorted[i] - sorted[i - 1] === 1) streak++;
+      for (let i = dayKeys.length - 1; i > 0; i -= 1) {
+        const curr = new Date(`${dayKeys[i]}T00:00:00Z`).getTime();
+        const prev = new Date(`${dayKeys[i - 1]}T00:00:00Z`).getTime();
+        if (curr - prev === 86400000) streak += 1;
         else break;
       }
     }
@@ -223,7 +235,8 @@ export default async function CohortPage({ params }: Props) {
               {recentLogs.map((log) => {
                 const profile = log.profile;
                 const username = profile?.username || "builder";
-                const isBlocked = !!(log.blocker && log.blocker.trim());
+                const hasBlocker = !!(log.blocker && log.blocker.trim());
+                const isBlocked = hasBlocker && !log.resolved_at;
                 return (
                   <div key={log.id} className="card p-4">
                     <div className="flex items-start justify-between gap-3">
@@ -247,13 +260,24 @@ export default async function CohortPage({ params }: Props) {
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         {isBlocked && <AlertCircle size={14} className="text-warn" />}
+                        {hasBlocker && log.resolved_at && (
+                          <CheckCircle2 size={14} className="text-accent/70" />
+                        )}
                         <span className="font-mono text-[11px] text-accent">{dayLabel(log.day_number)}</span>
                       </div>
                     </div>
                     <p className="mt-3 text-sm leading-relaxed text-[#D4D4D4]">{log.shipped_summary}</p>
-                    {isBlocked && (
-                      <p className="mt-2 text-xs text-warn/90 line-clamp-2">
-                        <span className="font-mono">BLOCKER:</span> {log.blocker}
+                    {hasBlocker && (
+                      <p
+                        className={cn(
+                          "mt-2 text-xs line-clamp-2",
+                          log.resolved_at ? "text-accent/60" : "text-warn/90"
+                        )}
+                      >
+                        <span className="font-mono">
+                          {log.resolved_at ? "RESOLVED:" : "BLOCKER:"}
+                        </span>{" "}
+                        {log.blocker}
                       </p>
                     )}
                   </div>

@@ -5,11 +5,20 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import type { Project, ShipLog } from "@/lib/types";
-import { dayLabel, cn } from "@/lib/utils";
+import {
+  dayLabel,
+  cn,
+  dayNumberFor,
+  dateForDay,
+  formatShortDate,
+  computeStreak,
+  countMissedDays,
+} from "@/lib/utils";
 import {
   AlertCircle,
   Calendar,
   Check,
+  CheckCircle2,
   Copy,
   ExternalLink,
   Flame,
@@ -17,6 +26,7 @@ import {
   Loader2,
   Pencil,
   Rocket,
+  RotateCcw,
   Share2,
   Trash2,
   X,
@@ -40,28 +50,23 @@ export function DashboardComposer({
     return s;
   }, [logs, extraLoggedDays]);
 
-  const allDays = useMemo(() => {
-    const s = new Set<number>(logs.map((l) => l.day_number));
-    for (const d of extraLoggedDays) s.add(d);
-    return Array.from(s).sort((a, b) => a - b);
-  }, [logs, extraLoggedDays]);
-
-  const nextDay = useMemo(() => {
-    const max = allDays.reduce((m, d) => Math.max(m, d), 0);
-    return Math.min(max + 1, 31); // 31 means all done
-  }, [allDays]);
-
-  const isComplete = allDays.length >= 30;
-  const streak = useMemo(() => {
-    const days = allDays;
-    if (days.length === 0) return 0;
-    let s = 1;
-    for (let i = days.length - 1; i > 0; i--) {
-      if (days[i] - days[i - 1] === 1) s++;
-      else break;
-    }
-    return s;
-  }, [allDays]);
+  const latestLog = logs[logs.length - 1];
+  const currentDay = useMemo(() => dayNumberFor(project.start_date), [project.start_date]);
+  const displayDay = Math.min(Math.max(currentDay, 1), 30);
+  const notStarted = currentDay < 1;
+  const sprintEnded = currentDay > 30;
+  const loggedToday =
+    currentDay >= 1 && currentDay <= 30 && loggedDays.has(currentDay);
+  const todayLog = useMemo(
+    () => logs.find((l) => l.day_number === currentDay) ?? null,
+    [logs, currentDay]
+  );
+  const streak = useMemo(() => computeStreak(loggedDays, currentDay), [loggedDays, currentDay]);
+  const missedDays = useMemo(
+    () => countMissedDays(loggedDays, currentDay),
+    [loggedDays, currentDay]
+  );
+  const daysLeft = Math.max(0, 30 - displayDay);
 
   const [shippedSummary, setShippedSummary] = useState("");
   const [nextTarget, setNextTarget] = useState("");
@@ -84,9 +89,7 @@ export function DashboardComposer({
   const [savingEdit, setSavingEdit] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [startingNext, setStartingNext] = useState(false);
-
-  const latestLog = logs[logs.length - 1];
-  const activeDay = isComplete ? 30 : nextDay <= 30 ? nextDay : 30;
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
 
   const shareText = useMemo(() => {
     const source =
@@ -94,11 +97,11 @@ export function DashboardComposer({
       (latestLog
         ? { day: latestLog.day_number, shipped: latestLog.shipped_summary, next: latestLog.next_target }
         : null);
-    const day = source?.day ?? (justShipped || (nextDay <= 30 ? nextDay : 30));
+    const day = source?.day ?? (justShipped || displayDay);
     const shipped = source?.shipped || shippedSummary || "something real";
     const next = source?.next || nextTarget || "keep shipping";
     return `Day ${String(day).padStart(2, "0")}/30 building ${project.title} with @supabase\n\nShipped: ${shipped}\nNext: ${next}\n\n#buildinpublic #supabase #shiplogs`;
-  }, [latestLog, lastShare, justShipped, nextDay, project.title, shippedSummary, nextTarget]);
+  }, [latestLog, lastShare, justShipped, displayDay, project.title, shippedSummary, nextTarget]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -116,9 +119,21 @@ export function DashboardComposer({
         return;
       }
 
-      const dayNumber = nextDay;
+      // Recompute at submit time so a log posted after midnight still lands
+      // on the correct calendar day.
+      const dayNumber = dayNumberFor(project.start_date);
+      if (dayNumber > 30) {
+        setError("This 30-day sprint has ended. Start your next build from the dashboard.");
+        setLoading(false);
+        return;
+      }
+      if (dayNumber < 1) {
+        setError("Your sprint hasn't started yet.");
+        setLoading(false);
+        return;
+      }
       if (loggedDays.has(dayNumber)) {
-        setError(`Day ${dayNumber} is already logged.`);
+        setError(`Day ${String(dayNumber).padStart(2, "0")} is already logged. Come back tomorrow.`);
         setLoading(false);
         return;
       }
@@ -204,12 +219,16 @@ export function DashboardComposer({
 
     try {
       const supabase = createClient();
+      const nextBlocker = editHasBlocker && editBlocker.trim() ? editBlocker.trim() : null;
+      const blockerChanged = nextBlocker !== (editingLog.blocker ?? null);
       const { error: updateError } = await supabase
         .from("ship_logs")
         .update({
           shipped_summary: editSummary.trim().slice(0, 280),
           next_target: editNext.trim(),
-          blocker: editHasBlocker && editBlocker.trim() ? editBlocker.trim() : null,
+          blocker: nextBlocker,
+          // A changed/cleared blocker invalidates the old resolution.
+          resolved_at: blockerChanged ? null : editingLog.resolved_at,
           proof_url: editProof.trim() || null,
         })
         .eq("id", editingLog.id);
@@ -260,6 +279,30 @@ export function DashboardComposer({
       setError(err instanceof Error ? err.message : "Could not delete the log.");
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  async function resolveBlocker(log: ShipLog, resolved: boolean) {
+    setResolvingId(log.id);
+    setError(null);
+
+    try {
+      const supabase = createClient();
+      const { error: updateError } = await supabase
+        .from("ship_logs")
+        .update({ resolved_at: resolved ? new Date().toISOString() : null })
+        .eq("id", log.id);
+
+      if (updateError) {
+        setError(updateError.message);
+        return;
+      }
+
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update the blocker.");
+    } finally {
+      setResolvingId(null);
     }
   }
 
@@ -326,8 +369,11 @@ export function DashboardComposer({
           <div className="card px-4 py-3 min-w-[110px]">
             <p className="font-mono text-[10px] tracking-widest text-ink-muted">CURRENT DAY</p>
             <p className="mt-1 font-mono text-2xl font-semibold text-accent">
-              {String(Math.min(activeDay, 30)).padStart(2, "0")}
+              {sprintEnded ? "30" : String(displayDay).padStart(2, "0")}
               <span className="text-ink-muted text-base">/30</span>
+            </p>
+            <p className="mt-0.5 font-mono text-[10px] text-ink-muted">
+              {sprintEnded ? "sprint ended" : formatShortDate(new Date())}
             </p>
           </div>
           <div className="card px-4 py-3 min-w-[110px]">
@@ -335,6 +381,9 @@ export function DashboardComposer({
             <p className="mt-1 flex items-center gap-2 font-mono text-2xl font-semibold text-ink">
               {streak}
               <Flame size={18} className={streak > 0 ? "text-accent" : "text-ink-muted"} />
+            </p>
+            <p className="mt-0.5 font-mono text-[10px] text-ink-muted">
+              {missedDays > 0 ? `${missedDays} missed` : "no misses"}
             </p>
           </div>
         </div>
@@ -347,18 +396,47 @@ export function DashboardComposer({
             <div>
               <p className="font-mono text-[11px] tracking-widest text-accent">DAILY SHIP LOG</p>
               <h2 className="mt-1 text-xl font-semibold text-ink">
-                {isComplete ? "30 days shipped 🎉" : `Log ${dayLabel(nextDay)}`}
+                {notStarted
+                  ? "Sprint starts soon"
+                  : sprintEnded
+                    ? "30 days complete 🎉"
+                    : loggedToday
+                      ? `Day ${String(displayDay).padStart(2, "0")} logged`
+                      : `Log day ${String(displayDay).padStart(2, "0")}`}
               </h2>
+              {!notStarted && (
+                <p className="mt-0.5 font-mono text-[11px] text-ink-muted">
+                  {formatShortDate(dateForDay(project.start_date, displayDay))}
+                  {" · "}
+                  {sprintEnded
+                    ? "sprint complete"
+                    : loggedToday
+                      ? `next entry ${formatShortDate(dateForDay(project.start_date, displayDay + 1))}`
+                      : `${daysLeft} day${daysLeft === 1 ? "" : "s"} left`}
+                </p>
+              )}
             </div>
             <span className="pill-accent">{logs.length}/30 shipped</span>
           </div>
 
-          {isComplete ? (
+          {notStarted ? (
+            <div className="rounded-xl border border-border bg-[#161616] px-5 py-8 text-center">
+              <Calendar size={22} className="mx-auto text-ink-muted" />
+              <h3 className="mt-3 text-lg font-semibold text-ink">Your sprint starts on</h3>
+              <p className="mt-1 font-mono text-accent">
+                {formatShortDate(dateForDay(project.start_date, 1))}
+              </p>
+              <p className="mt-3 text-sm text-ink-muted">
+                One ship log per calendar day. You can edit your start date from the project page.
+              </p>
+            </div>
+          ) : sprintEnded ? (
             <div className="rounded-xl border border-accent/20 bg-accent-muted px-5 py-8 text-center">
               <p className="font-mono text-sm text-accent">SPRINT COMPLETE</p>
-              <h3 className="mt-2 text-2xl font-semibold text-ink">You shipped for 30 days.</h3>
+              <h3 className="mt-2 text-2xl font-semibold text-ink">30 calendar days are done.</h3>
               <p className="mt-2 text-sm text-ink-muted">
-                That&apos;s the whole game. Share your journey and start the next build.
+                You shipped {logs.length} of 30 days{missedDays > 0 ? ` and missed ${missedDays}` : " without missing a day"}.
+                Start the next build when you&apos;re ready.
               </p>
               <button
                 onClick={startNextBuild}
@@ -371,6 +449,38 @@ export function DashboardComposer({
               {error && (
                 <p className="mt-3 text-sm text-red-300">{error}</p>
               )}
+            </div>
+          ) : loggedToday ? (
+            <div className="rounded-xl border border-accent/20 bg-accent-muted px-5 py-8 text-center">
+              <CheckCircle2 size={24} className="mx-auto text-accent" />
+              <h3 className="mt-3 text-xl font-semibold text-ink">You shipped today.</h3>
+              {todayLog && (
+                <p className="mx-auto mt-2 max-w-md text-sm text-ink-muted line-clamp-3">
+                  {todayLog.shipped_summary}
+                </p>
+              )}
+              <p className="mt-3 font-mono text-xs text-accent">
+                {displayDay >= 30
+                  ? "That's day 30 — your sprint is complete."
+                  : `Day ${String(displayDay).padStart(2, "0")} complete · come back ${formatShortDate(
+                      dateForDay(project.start_date, displayDay + 1)
+                    )} for day ${String(displayDay + 1).padStart(2, "0")}`}
+              </p>
+              {todayLog?.blocker && !todayLog.resolved_at && (
+                <button
+                  onClick={() => todayLog && resolveBlocker(todayLog, true)}
+                  disabled={resolvingId === todayLog.id}
+                  className="btn-secondary mt-4"
+                >
+                  {resolvingId === todayLog.id ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <CheckCircle2 size={15} />
+                  )}
+                  Mark blocker resolved
+                </button>
+              )}
+              {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-5">
@@ -471,7 +581,7 @@ export function DashboardComposer({
                 </p>
                 <button type="submit" disabled={loading} className="btn-primary justify-center">
                   {loading ? <Loader2 size={16} className="animate-spin" /> : <Rocket size={16} />}
-                  {loading ? "Shipping..." : `Ship Day ${String(nextDay).padStart(2, "0")}`}
+                  {loading ? "Shipping..." : `Ship day ${String(displayDay).padStart(2, "0")}`}
                 </button>
               </div>
             </form>
@@ -496,18 +606,31 @@ export function DashboardComposer({
               {Array.from({ length: 30 }, (_, i) => {
                 const day = i + 1;
                 const done = loggedDays.has(day);
-                const isNext = !done && day === nextDay && !isComplete;
+                const isToday = day === currentDay && !done && !sprintEnded;
+                const missed = !done && day < currentDay;
+                const date = dateForDay(project.start_date, day);
+                const label = `Day ${day} · ${formatShortDate(date)}`;
                 return (
                   <div
                     key={day}
-                    title={done ? `Day ${day}: shipped` : `Day ${day}: not shipped`}
+                    title={
+                      done
+                        ? `${label}: shipped`
+                        : missed
+                          ? `${label}: missed`
+                          : isToday
+                            ? `${label}: ship today`
+                            : `${label}: upcoming`
+                    }
                     className={cn(
                       "aspect-square rounded-md border flex items-center justify-center font-mono text-[10px] transition",
                       done
                         ? "border-accent/40 bg-accent text-[#121212] font-semibold"
-                        : isNext
-                          ? "border-accent/40 bg-accent/10 text-accent"
-                          : "border-border bg-[#181818] text-[#555]"
+                        : isToday
+                          ? "border-accent/60 bg-accent/15 text-accent font-semibold ring-1 ring-accent/30"
+                          : missed
+                            ? "border-red-500/20 bg-red-500/[0.07] text-red-300/70"
+                            : "border-border bg-[#181818] text-[#555]"
                     )}
                   >
                     {day}
@@ -516,11 +639,19 @@ export function DashboardComposer({
               })}
             </div>
 
-            <div className="mt-4 flex items-center gap-4 text-xs text-ink-muted">
+            <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-ink-muted">
               <span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-sm bg-accent" /> Shipped</span>
-              <span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-sm border border-accent/40 bg-accent/10" /> Next</span>
-              <span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-sm border border-border bg-[#181818]" /> Pending</span>
+              <span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-sm border border-accent/60 bg-accent/15" /> Today</span>
+              <span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-sm border border-red-500/20 bg-red-500/10" /> Missed</span>
+              <span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-sm border border-border bg-[#181818]" /> Upcoming</span>
             </div>
+
+            {missedDays > 0 && (
+              <p className="mt-3 text-xs text-warn/80">
+                {missedDays} day{missedDays === 1 ? "" : "s"} missed — a missed day can&apos;t be backfilled.
+                Consistency is the whole point.
+              </p>
+            )}
           </div>
 
           <div className="card p-6">
@@ -568,11 +699,36 @@ export function DashboardComposer({
                         <div className="flex items-center justify-between gap-3">
                           <div className="flex items-center gap-2">
                             <span className="font-mono text-xs text-accent">{dayLabel(log.day_number)}</span>
-                            {log.blocker && (
+                            {log.blocker && !log.resolved_at && (
                               <span className="font-mono text-[10px] text-warn">NEEDS UNBLOCK</span>
+                            )}
+                            {log.blocker && log.resolved_at && (
+                              <span className="font-mono text-[10px] text-accent/70">RESOLVED</span>
                             )}
                           </div>
                           <div className="flex items-center gap-1">
+                            {log.blocker && (
+                              <button
+                                type="button"
+                                onClick={() => resolveBlocker(log, !log.resolved_at)}
+                                disabled={resolvingId === log.id}
+                                className={cn(
+                                  "rounded-md p-1.5 transition disabled:opacity-50",
+                                  log.resolved_at
+                                    ? "text-accent/70 hover:bg-accent/10 hover:text-accent"
+                                    : "text-warn hover:bg-warn/10 hover:text-warn/80"
+                                )}
+                                title={log.resolved_at ? "Reopen this blocker" : "Mark this blocker resolved"}
+                              >
+                                {resolvingId === log.id ? (
+                                  <Loader2 size={13} className="animate-spin" />
+                                ) : log.resolved_at ? (
+                                  <RotateCcw size={13} />
+                                ) : (
+                                  <CheckCircle2 size={13} />
+                                )}
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => beginEdit(log)}
@@ -682,7 +838,14 @@ export function DashboardComposer({
                           <>
                             <p className="mt-2 text-sm text-[#D4D4D4] line-clamp-2">{log.shipped_summary}</p>
                             {log.blocker && (
-                              <p className="mt-1.5 text-xs text-warn/90 line-clamp-2">{log.blocker}</p>
+                              <p
+                                className={cn(
+                                  "mt-1.5 text-xs line-clamp-2",
+                                  log.resolved_at ? "text-accent/60 line-through decoration-accent/30" : "text-warn/90"
+                                )}
+                              >
+                                {log.blocker}
+                              </p>
                             )}
                           </>
                         )}

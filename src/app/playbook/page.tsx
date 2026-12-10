@@ -64,14 +64,15 @@ NEXT_PUBLIC_SITE_URL=https://your-cohort.vercel.app`,
     details: [
       "Pick a cohort slug (e.g. futa-builders-s1) and share your ShipLogs URL.",
       "Ask every builder to declare one project and one concrete 30-day goal.",
-      "Daily: builders post a 60-second ship log (what shipped, next target, blocker).",
-      "Weekly: review the cohort page, unblock stuck builders, celebrate shipped demos.",
+      "Daily: builders post one 60-second ship log per calendar day (what shipped, next target, blocker).",
+      "Missing a day is a real miss — day numbers follow the calendar, so there is no backfilling.",
+      "Weekly: review the cohort page, clear the \"Needs Unblocking\" list, celebrate shipped demos.",
       "Day 30: demo day. Share the cohort page as proof of work.",
     ],
     code: `Suggested weekly rhythm:
 Mon — set weekly target in cohort chat
 Daily — each builder logs a ship (60 sec)
-Wed — unblock session (check "Needs Unblocking")
+Wed — unblock session (clear "Needs Unblocking"; resolve each blocker when fixed)
 Fri — demo what shipped this week
 Day 30 — public demo day + share cohort link`,
   },

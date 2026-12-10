@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { SUPABASE_FEATURES, normalizeCohortSlug } from "@/lib/utils";
+import { SUPABASE_FEATURES, normalizeCohortSlug, todayLocalISO } from "@/lib/utils";
 import type { Project } from "@/lib/types";
 import { Rocket, Loader2, Save } from "lucide-react";
 
@@ -60,7 +60,7 @@ export function SetupForm({ project }: { project?: Project }) {
         : await supabase.from("projects").insert({
             ...payload,
             user_id: user.id,
-            start_date: new Date().toISOString().slice(0, 10),
+            start_date: todayLocalISO(),
           });
 
       if (saveError) {
